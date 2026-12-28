@@ -1,0 +1,387 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{amsmath,amssymb,booktabs,graphicx,cite,balance,multirow}
+\usepackage{tikz}
+\usepackage[hidelinks,pdfauthor={Van-Truong Le, Huy Tien Nguyen, Tung Le},pdftitle={When Accuracy Misleads: Distribution Sensitivity and Metric Reliability in Training-Free Fact Verification}]{hyperref}
+
+\title{When Accuracy Misleads: Distribution Sensitivity and Metric Reliability in Training-Free Fact Verification\thanks{A preliminary version of this work was accepted for oral presentation and presented at the 2026 Student Research Forum (SVNCKH 2026), held in conjunction with RIVF 2026, Hanoi, Vietnam, December 19, 2026.}}
+
+\author{
+\IEEEauthorblockN{Van-Truong Le\IEEEauthorrefmark{1}\IEEEauthorrefmark{2}, Huy Tien Nguyen\IEEEauthorrefmark{1}\IEEEauthorrefmark{2}, and Tung Le\IEEEauthorrefmark{1}\IEEEauthorrefmark{2}}
+\IEEEauthorblockA{\IEEEauthorrefmark{1}Faculty of Information Technology, University of Science, Ho Chi Minh City, Vietnam\\
+\IEEEauthorrefmark{2}Vietnam National University, Ho Chi Minh City, Vietnam}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Training-free fact verification with frozen large language models (LLMs) is routinely evaluated using aggregate classification accuracy on multi-class benchmarks. On class-imbalanced datasets such as AVeriTeC (57.6\% \textit{Refuted}), however, raw accuracy can reward prediction-prior shifts toward the majority class rather than genuine multi-class discrimination. Extending our preliminary study, we conduct an evaluation-robustness audit across 2,750 claim-level factorial predictions, 1,100 baseline predictions, and five-seed replications on frozen Qwen3-8B, alongside secondary cross-scale and cross-family baselines. Treating prior factorial and placebo-equivalence findings as baseline observations, we introduce five evaluation-centric analyses: (1) 1,000-draw class-balanced subsampling, (2) controlled label distribution shift across multiple prior-redistribution strategies with bootstrap crossover CIs, (3) cross-metric ranking reversal and paired bootstrap rank stability, (4) claim-level helped/harmed transition auditing, and (5) pairwise error-overlap and oracle complementarity analysis. We show that the apparent +8.73 to +9.45 percentage point (pp) accuracy advantage of contrastive error and placebo prompting over neutral demonstrations attenuates substantially under 1:1:1:1 balanced subsampling ($\Delta = -0.10\text{ pp}$, win rate 40.8\%), while lightweight header-only framing (F1) ranks first in 67.8\% of paired bootstrap draws under balanced accuracy. Across five exemplar seeds, the accuracy advantage of contrastive error prompting over neutral demonstrations narrows from +11.49 pp on skewed AVeriTeC to +0.75 pp under uniform class priors and reverses to $-1.73\text{ pp}$ under indeterminate-heavy priors. Across seven prompting configurations, raw accuracy exhibits a weak and statistically inconclusive rank correlation with balanced accuracy (Spearman $\rho = +0.250$, $p = 0.589$; 95\% bootstrap CI $[-0.464, +0.793]$), reversing top-ranked methods when moving from skew-sensitive to class-balanced metrics. These results establish that evaluation protocol design---not merely prompt engineering---governs comparative conclusions in training-free fact verification.
+\end{abstract}
+
+\begin{IEEEkeywords}
+fact verification, evaluation robustness, label distribution shift, metric reliability, in-context learning, large language models
+\end{IEEEkeywords}
+
+\section{Introduction}
+Automated fact verification requires a model to assess real-world claims against retrieved, often conflicting web evidence~\cite{averitec,fever}. Unlike binary verification tasks, contemporary multi-class benchmarks such as AVeriTeC~\cite{averitec} distinguish four verdicts: \textit{Supported}, \textit{Refuted}, \textit{Not Enough Evidence} (NEI), and \textit{Conflicting Evidence/Cherrypicking}. Under strict training-free constraints where model weights remain frozen ($\nabla_\theta = 0$), in-context learning (ICL)~\cite{brown} serves as the primary adaptation mechanism. Inspired by verbal reflection and critique frameworks~\cite{reflexion,selfrefine,critic}, failure-guided ICL augments standard gold demonstrations with historical baseline mistakes and corrective resolutions.
+
+In a preliminary study~\cite{mirage_aciids}, we observed a striking empirical paradox: while contrastive error prompting yields substantial headline accuracy gains over matched gold-only ICL (+10.62 percentage points [pp] at two shots across five seeds) and neutral explanations (+8.73 pp), a $2\times2$ factorial ablation and 1:1 word-matched placebo control showed that authentic mistake narratives and generic verification advice achieve statistically indistinguishable accuracy (54.91\% vs.\ 55.64\%; McNemar $p=0.731$). While a companion causal investigation focuses on the prompting mechanism behind placebo equivalence~\cite{mirage_aciids}, an equally critical question remains unresolved from an \textit{evaluation methodology} perspective: \textbf{how sensitive are these comparative conclusions to benchmark class skew, metric selection, and claim-level prediction instability?}
+
+In natural language processing, demonstration structure and label frequency priors can strongly shift model output distributions independently of reasoning quality~\cite{min,zhao,si}. When a benchmark exhibits severe majority-class skew---AVeriTeC's evaluation split is 57.6\% \textit{Refuted} and only 8.4\% \textit{NEI} and 7.3\% \textit{Conflicting}---aggregate accuracy and weighted-F1 disproportionately reward any intervention that suppresses minority-class hedging in favor of majority-class predictions. Without distribution-aware evaluation protocols, researchers risk mistaking prior realignment for genuine four-class verification progress.
+
+To address this gap, we substantially extend our preliminary work into a systematic study of \textbf{evaluation robustness and metric reliability} in training-free fact verification. Leaving causal mechanism attribution of placebo framing to~\cite{mirage_aciids}, our paper centers on five new evaluation-centric analyses conducted on paired claim-level prediction logs:
+\begin{enumerate}
+    \item \textbf{Class-Balanced Subsampling:} Using 1,000 Monte Carlo stratified draws ($n=40$ claims per class), we test whether contrastive prompting retains any advantage when class prevalence is equalized.
+    \item \textbf{Controlled Label Distribution Shift:} We reweight confusion matrices across four target prior regimes and a continuous \textit{Refuted} prevalence sweep ($\pi_{\mathrm{Refuted}} \in [0.10, 0.70]$), validated across five exemplar seeds, to identify crossover points where system rankings invert.
+    \item \textbf{Metric Ranking Reversal:} We evaluate eight systems across seven metrics (raw accuracy, weighted-F1, Cohen's $\kappa$, multiclass MCC, Macro-F1, balanced accuracy, and balanced-subsampled accuracy) and quantify rank-order instability via Spearman's $\rho$ and Kendall's $\tau$.
+    \item \textbf{Claim-Level Transition Auditing:} Moving beyond aggregate counts, we decompose prediction flips into \textit{helped} and \textit{harmed} transitions per class, exposing an asymmetric trade-off between majority recall and minority sensitivity.
+    \item \textbf{Error Overlap and Complementarity:} We measure pairwise error Jaccard similarity, inter-arm agreement ($\kappa$), and oracle union ceilings to separate prompt-sensitive borderline claims from shared verification failures.
+\end{enumerate}
+
+\section{Related Work}
+\paragraph{Training-Free Fact Verification and Prompting}
+In-context learning~\cite{brown} and critique-guided prompting~\cite{reflexion,selfrefine,critic} adapt frozen LLMs to multi-step reasoning without gradient updates. However, empirical studies demonstrate that LLMs in ICL are highly sensitive to surface formatting, label space priors, and pseudo-explanations~\cite{min,zhao,si}. In fact verification, prior work often reports aggregate accuracy or label-weighted scores~\cite{averitec,fever}, which can obscure performance degradation on rare indeterminate classes.
+
+\paragraph{Evaluation Robustness and Metric Sensitivity}
+Class imbalance is well known to distort accuracy-based model selection in classification~\cite{japkowicz,chicco}. Metrics such as Matthews Correlation Coefficient (MCC)~\cite{chicco}, balanced accuracy, and Macro-F1 weight minority classes more equitably, yet their rank-order divergence from raw accuracy is rarely audited in LLM prompting benchmarks. Similarly, label distribution shift~\cite{lipton} alters the relative utility of classifiers calibrated to a fixed source prior. Our work brings these evaluation-robustness diagnostics directly to multi-class training-free fact verification.
+
+\section{Experimental Framework and Baseline Setup}
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{fig1_evaluation_overview.pdf}
+    \caption{Overview of the evaluation robustness framework.
+    Paired predictions under fixed evidence are analyzed through
+    distribution sensitivity, metric reliability, and claim-level
+    diagnostics without additional model inference.}
+    \label{fig:overview}
+\end{figure*}
+\subsection{Frozen Verification and Sealed Retrieval}
+Fig.~\ref{fig:overview} illustrates our evaluation-robustness framework. For a claim $c$ and retrieved evidence $E=\{e_1,\ldots,e_m\}$, a frozen verifier $M_\theta$ predicts a verdict $\hat y\in\mathcal Y$ conditioned on $k$ demonstrations $D_k$ using greedy autoregressive decoding:
+\begin{equation}
+\hat w_t=\arg\max_{v\in\mathcal V}P_\theta(v\mid D_k,c,E,\hat w_{<t}),\quad
+\hat y=\mathrm{Parse}(\hat w).
+\end{equation}
+A deterministic parser maps completions to the four canonical AVeriTeC classes. To eliminate retrieval confounding across all prompt arms, evidence passages are fixed using the frozen R4-PF1000 pipeline, which fuses BM25~\cite{bm25} and dense passage retrieval~\cite{dpr} via reciprocal rank fusion~\cite{rrf}, followed by a frozen cross-encoder reranker~\cite{cpack} retaining the top eight passages.
+
+\subsection{Datasets, Models, and Prompt Configurations}
+The primary evaluation benchmark comprises $N=550$ AVeriTeC claims with natural class skew: 147 \textit{Supported} (26.7\%), 317 \textit{Refuted} (57.6\%), 46 \textit{Not Enough Evidence} (8.4\%), and 40 \textit{Conflicting Evidence/Cherrypicking} (7.3\%). An additional out-of-sample outer fold contains 500 claims from an isolated source fold (304 \textit{Refuted}, 60.8\%). Primary experiments use frozen Qwen3-8B in BF16~\cite{qwen} with a 512-token greedy output cap; secondary baselines include Qwen3-14B-AWQ and Llama-3.1-8B-Instruct~\cite{llama}.
+
+We evaluate seven frozen prompting arms on the exact same 550 claims (plus a degenerate \textit{Always-Refuted} baseline):
+\begin{itemize}
+    \item \textbf{B0 (Zero-Shot):} Direct verification without demonstrations.
+    \item \textbf{G2 (Gold ICL):} Standard $k=2$ gold demonstrations $(c_i, E_i, y_i^*)$.
+    \item \textbf{F0 (Neutral):} $k=2$ demonstrations with neutral evidence explanations.
+    \item \textbf{F1 (Header):} Contrastive framing header and resolution format without an explicit mistake slot.
+    \item \textbf{F2 (Mistake-Only):} Authentic mistake narrative without contrastive framing.
+    \item \textbf{F3 (Hist.\ Error):} Full contrastive historical error $(c_i, E_i, y_i^{\mathrm{err}}, m_i, r_i, y_i^*)$.
+    \item \textbf{F4 (Placebo):} 1:1 word-matched generic verification advice replacing $m_i$ while preserving $y_i^{\mathrm{err}}$ and $r_i$.
+\end{itemize}
+
+\section{Background: Baseline Findings from Preliminary Study}
+To contextualize our distribution-sensitivity and metric-reliability analyses, Table~\ref{tab:baseline_summary} summarizes the core baseline results established in our preliminary audit~\cite{mirage_aciids}.
+
+\begin{table}[!t]
+\caption{Summary of baseline evaluation results on AVeriTeC ($N=550$, Seed 1, $k=2$, Qwen3-8B) and outer fold ($N=500$).}
+\label{tab:baseline_summary}
+\centering\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Condition & Acc.\ (\%) & Macro-F1 & Bal.\ Acc.\ (\%) & Tokens \\
+\midrule
+\multicolumn{5}{l}{\textit{Primary Evaluation ($N=550$)}} \\
+B0 (Zero-Shot) & 48.18 & .3669 & 39.53 & --- \\
+G2 (Gold ICL) & 44.18 & .3471 & 40.87 & --- \\
+F0 (Neutral) & 46.18 & .3786 & 42.17 & 1333.9 \\
+F1 (Header) & 50.00 & .4048 & \textbf{44.76} & 1341.9 \\
+F2 (Mistake-Only) & 49.27 & .3784 & 39.87 & 1395.9 \\
+F3 (Hist.\ Error) & 54.91 & .4024 & 42.10 & 1396.9 \\
+F4 (Placebo) & \textbf{55.64} & .4022 & 41.96 & 1398.9 \\
+\midrule
+\multicolumn{5}{l}{\textit{Outer Fold ($N=500$, 60.8\% Refuted)}} \\
+Always-Refuted & \textbf{60.80} & .1890 & 25.00 & --- \\
+Matched Gold ICL & 48.40 & .3907 & 45.25 & --- \\
+Contrastive Error ICL & 59.40 & .4159 & 46.31 & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three baseline observations motivate the present robustness study:
+\begin{enumerate}
+    \item \textbf{Multi-Seed Accuracy Gains vs.\ Majority Ceiling:} Across five seeds and $k \in \{2,4,6\}$, contrastive error ICL beats gold ICL in 15/15 configurations (+10.62 pp at $k=2$), yet on the 500-claim outer fold (59.40\%) it remains below the trivial \textit{Always-Refuted} baseline (60.80\%).
+    \item \textbf{Placebo Parity as Baseline Fact:} Replacing authentic mistake narratives (F3) with word-matched generic advice (F4) yields indistinguishable accuracy (54.91\% vs.\ 55.64\%, McNemar $p=0.731$; 5-seed paired $\Delta = +0.22\text{ pp}$, 95\% CI $[-1.67, +2.10]$). While~\cite{mirage_aciids} investigates the causal prompting mechanism behind this parity, here we take F3$\approx$F4 as a baseline observation and examine how evaluation protocols react to such prior-shifting prompts.
+    \item \textbf{Cross-Model Boundaries:} On Qwen3-14B-AWQ, F3 and F4 align on balanced accuracy (41.32\% vs.\ 41.30\%) without beating F0 (43.89\%). On Llama-3.1-8B-Instruct, all arms fall below stratified chance (41.59\%) due to defensive hedging into \textit{NEI} (43\%--59\% of claims, only 0.67\% unparseable).
+\end{enumerate}
+
+\section{Evaluation Robustness and Metric Reliability Experiments}
+All five experiments below operate directly on the paired claim-level prediction logs ($N=550$ claims $\times 7$ arms, plus 5-seed logs) without altering model weights or decoding outputs.
+
+\subsection{Experiment 1: Class-Balanced Subsampling}
+Because AVeriTeC's smallest class (\textit{Conflicting Evidence}) contains $n_{\min} = 40$ claims, aggregate accuracy on the full 550-claim set weights \textit{Refuted} ($n=317$) nearly $8\times$ more heavily than \textit{Conflicting}. When sampling an equal number of claims $n_{\min}$ per class without replacement, the expected subsampled accuracy is mathematically identical to Balanced Accuracy:
+\begin{equation}
+\mathbb{E}\!\left[\mathrm{Acc}_{\mathrm{bal}}\right] = \frac{1}{C}\sum_{c=1}^{C}\mathrm{Recall}_c = \mathrm{BalancedAccuracy}.
+\end{equation}
+Accordingly, the analytical value of Experiment 1 lies not in estimating a different population mean, but in quantifying finite-sample variability across balanced subsets ($4 \times 40 = 160$ claims), paired win probabilities, ranking stability, and the empirical distribution of paired differences across $B=1,000$ Monte Carlo stratified draws.
+
+\begin{table}[!t]
+\caption{Class-balanced subsampling ($B=1,000$ draws, $n=40$/class = 160 claims/draw). Under equalized class priors, F3 and F4 lose their advantage over F0, while F1 ranks first.}
+\label{tab:subsampling}
+\centering\footnotesize
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Arm & Skewed Acc. & Bal.\ Sub.\ Acc.\ (SD) & Bal.\ Sub.\ F1 \\
+\midrule
+B0 (Zero-Shot) & 48.18\% & 39.45\% ($\pm$2.61) & .3743 \\
+G2 (Gold ICL) & 44.18\% & 40.77\% ($\pm$2.53) & .3744 \\
+F0 (Neutral) & 46.18\% & 42.15\% ($\pm$2.59) & .4149 \\
+F1 (Header) & 50.00\% & \textbf{44.67\%} ($\pm$2.49) & \textbf{.4393} \\
+F2 (Mistake-Only) & 49.27\% & 39.86\% ($\pm$2.61) & .3896 \\
+F3 (Hist.\ Error) & 54.91\% & 42.05\% ($\pm$2.50) & .3961 \\
+F4 (Placebo) & 55.64\% & 41.97\% ($\pm$2.52) & .3918 \\
+Always-Refuted & \textbf{57.64\%} & 25.00\% ($\pm$0.00) & .1000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!t]
+\caption{Paired win rates across 1,000 balanced subsampling draws, with 95\% empirical subsampling intervals (2.5th--97.5th percentiles).}
+\label{tab:winrates}
+\centering\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Comparison & Acc.\ Win Rate & Mean $\Delta$Acc.\ (95\% Emp.\ Int.) & F1 Win Rate \\
+\midrule
+F3 $>$ F0 & 40.8\% & $-0.10\text{ pp}$ $[-4.38, +4.38]$ & 14.4\% \\
+F4 $>$ F0 & 40.5\% & $-0.18\text{ pp}$ $[-4.38, +4.38]$ & 10.6\% \\
+F3 $>$ G2 & 68.3\% & $+1.29\text{ pp}$ $[-3.13, +5.62]$ & 84.5\% \\
+F1 $>$ F0 & \textbf{89.5\%} & $+2.52\text{ pp}$ $[-1.25, +6.25]$ & \textbf{90.0\%} \\
+F1 $>$ F3 & \textbf{86.1\%} & $+2.62\text{ pp}$ $[-1.88, +6.88]$ & \textbf{97.7\%} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Tables~\ref{tab:subsampling} and~\ref{tab:winrates} reveal a substantial attenuation of the contrastive accuracy advantage:
+\begin{itemize}
+    \item \textbf{Contrastive Gains Attenuate Substantially:} While F3 beats F0 by $+8.73\text{ pp}$ on the skewed dataset, under 1:1:1:1 balanced subsampling its mean difference is $-0.10\text{ pp}$ (win rate $40.8\%$, 95\% empirical subsampling interval $[-4.38, +4.38]\text{ pp}$). In Macro-F1, F3 beats F0 in only $14.4\%$ of balanced draws.
+    \item \textbf{Header-Only Framing Ranks First Under Balanced Evaluation:} F1 (which omits mistake narratives entirely) achieves the highest balanced-subsample accuracy ($44.67\%$) and Macro-F1 ($0.4393$), outperforming F0 in $89.5\%$ of draws and outperforming full error prompting F3 in $86.1\%$ of draws ($97.7\%$ in Macro-F1).
+    \item \textbf{Gold ICL Gap Shrinks:} Compared to G2 ($40.77\%$), F3's win rate drops from $100\%$ (15/15 skewed runs) to $68.3\%$ ($+1.29\text{ pp}$, empirical interval spanning zero).
+\end{itemize}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig_distribution_shift.pdf}
+\caption{Distribution sensitivity of training-free verification arms. (a) Expected accuracy under equal non-Refuted label-distribution shift ($\pi^{\mathrm{eq}}$) sweeping $\pi_{\mathrm{Refuted}} \in [0.10, 0.70]$: at $\pi_{\mathrm{Refuted}} = 25.0\%$, the distribution matches Table~\ref{tab:dist_shift}'s exact Uniform prior $(0.25^4)$, where F1 ($44.76\%$) and F0 ($42.17\%$) outperform F3 ($42.10\%$) and F4 ($41.96\%$); the F1/F3 crossover occurs at $\pi_{\mathrm{Refuted}}^* = 38.06\%$. (b) Skewed AVeriTeC accuracy ($N=550$) versus 1,000-draw class-balanced subsampling ($4 \times 40$): the apparent superiority of F3, F4, and Always-Refuted attenuates substantially once class frequencies are equalized.}
+\label{fig:dist_shift}
+\end{figure*}
+
+\subsection{Experiment 2: Controlled Label Distribution Shift}
+To evaluate robustness under deployment prior shifts, we reweight each arm's empirical row-normalized confusion matrix $P(\hat{y} \mid y)$ by target class priors $\pi = (\pi_{\mathrm{Supp}}, \pi_{\mathrm{Ref}}, \pi_{\mathrm{NEI}}, \pi_{\mathrm{Conf}})$. We examine four canonical regimes: (1) \textit{Natural AVeriTeC} $(.267, .576, .084, .073)$, (2) \textit{Uniform Balanced} $(.25, .25, .25, .25)$, (3) \textit{Supported-Skewed} $(.576, .267, .084, .073)$, and (4) \textit{Indeterminate-Heavy} $(.20, .20, .30, .30)$.
+
+To sweep $\pi_{\mathrm{Refuted}} = p \in [0.10, 0.70]$ continuously, the remaining probability mass $1-p$ can be redistributed among non-\textit{Refuted} classes in multiple ways. We compare two explicit strategies:
+\begin{enumerate}
+    \item \textbf{Equal Non-Refuted Redistribution ($\pi^{\mathrm{eq}}$):} $\pi_c^{\mathrm{eq}}(p) = (1-p)/3$ for $c \neq \mathrm{Refuted}$. At $p=0.25$, $\pi^{\mathrm{eq}}(0.25) = (0.25, 0.25, 0.25, 0.25)$ matches the \textit{Uniform Balanced} regime exactly.
+    \item \textbf{Proportional Non-Refuted Redistribution ($\pi^{\mathrm{prop}}$):} $\pi_c^{\mathrm{prop}}(p) = (1-p)\frac{N_c}{\sum_{k\neq \mathrm{Ref}} N_k}$ for $c \neq \mathrm{Refuted}$, preserving the empirical ratio $(147:46:40)$ among non-\textit{Refuted} classes. At $p=0.25$, $\pi^{\mathrm{prop}}(0.25) = (0.473, 0.250, 0.148, 0.129)$, which recovers \textit{Natural AVeriTeC} at $p=0.576$.
+\end{enumerate}
+
+We also quantify uncertainty in the crossover threshold $\pi_{\mathrm{Refuted}}^* \in [0, 1]$ (where $\mathrm{Acc}(A, \pi) = \mathrm{Acc}(B, \pi)$) using $2,000$ paired claim-level bootstrap resamples. We solve analytically across the full simplex domain $[0\%, 100\%]$ (wider than the $10\%$--$70\%$ plotting window in Fig.~\ref{fig:dist_shift}(a)); resamples without an intersection in $[0, 1]$ ($1.2\%$--$2.8\%$ under $\pi^{\mathrm{eq}}$; $1.6\%$--$15.3\%$ under $\pi^{\mathrm{prop}}$) are excluded from the conditional percentile interval, and we report the valid-crossover rate alongside each 95\% CI.
+
+\begin{table}[!t]
+\caption{Expected accuracy (\%) under controlled target prior regimes (Seed 1) and across five exemplar seeds ($\pm$SD).}
+\label{tab:dist_shift}
+\centering\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Arm / Seed Scope & Natural & Uniform & Supp-Skew & Indet-Heavy \\
+\midrule
+\multicolumn{5}{l}{\textit{Single-Seed All Arms (Seed 1)}} \\
+B0 (Zero-Shot) & 48.18 & 39.53 & 51.68 & 36.46 \\
+G2 (Gold ICL) & 44.18 & 40.87 & 47.43 & 39.35 \\
+F0 (Neutral) & 46.18 & 42.17 & 51.75 & 40.16 \\
+F1 (Header) & 50.00 & \textbf{44.76} & 55.46 & \textbf{42.41} \\
+F2 (Mistake-Only) & 49.27 & 39.87 & 47.87 & 37.32 \\
+F3 (Hist.\ Error) & 54.91 & 42.10 & 55.63 & 38.23 \\
+F4 (Placebo) & 55.64 & 41.96 & \textbf{56.18} & 37.87 \\
+Always-Refuted & \textbf{57.64} & 25.00 & 26.73 & 20.00 \\
+\midrule
+\multicolumn{5}{l}{\textit{Five-Seed Replication (Seeds $\{1,3,4,5,9\}$, Mean $\pm$ SD)}} \\
+F0 (Neutral) & 44.69 $\pm$ 1.82 & 42.16 $\pm$ 0.78 & 51.25 $\pm$ 2.32 & \textbf{40.44} $\pm$ 0.78 \\
+F3 (Hist.\ Error) & \textbf{56.18} $\pm$ 0.85 & \textbf{42.91} $\pm$ 1.17 & \textbf{58.32} $\pm$ 2.73 & 38.71 $\pm$ 1.71 \\
+F4 (Placebo) & 55.96 $\pm$ 1.89 & 42.03 $\pm$ 1.53 & 57.19 $\pm$ 2.02 & 37.77 $\pm$ 1.48 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Table~\ref{tab:dist_shift} and Fig.~\ref{fig:dist_shift}(a) demonstrate severe distribution sensitivity:
+\begin{itemize}
+    \item \textbf{Prior-Dependent Crossover with Bootstrap Uncertainty:} Under equal non-\textit{Refuted} redistribution ($\pi^{\mathrm{eq}}$), F1 outperforms F3 below $\pi_{\mathrm{Refuted}}^* = 38.06\%$ (95\% paired bootstrap CI $[11.2\%, 57.8\%]$, valid crossover in $98.8\%$ of $2,000$ resamples), while F0 outperforms F3 below $\pi_{\mathrm{Refuted}}^* = 25.33\%$ (95\% CI $[5.4\%, 43.2\%]$, valid in $97.2\%$). Under proportional redistribution ($\pi^{\mathrm{prop}}$), where $63.1\%$ of non-\textit{Refuted} mass is assigned to \textit{Supported} (on which F3/F4 retain high recall), the crossovers shift downward to $30.66\%$ (95\% CI $[6.3\%, 50.1\%]$) for F1 vs.\ F3 and $13.13\%$ (95\% CI $[1.0\%, 32.1\%]$) for F0 vs.\ F3. F4 exhibits nearly identical crossovers ($37.59\%$ under $\pi^{\mathrm{eq}}$ and $28.67\%$ under $\pi^{\mathrm{prop}}$ vs.\ F1). The wide bootstrap intervals reflect small minority-class sample sizes ($n=40$ and $46$), underscoring that moderate shifts in test composition can plausibly invert system rankings.
+    \item \textbf{Indeterminate-Heavy Reversal:} When indeterminate claims (\textit{NEI} and \textit{Conflicting}) comprise 60\% of the test distribution, F3 ($38.23\%$) and F4 ($37.87\%$) fall below both F0 ($40.16\%$) and standard gold ICL G2 ($39.35\%$). Across five seeds, F3's advantage over F0 narrows from $+11.49\text{ pp}$ on skewed AVeriTeC to $+0.75\text{ pp}$ under Uniform priors ($42.91\%$ vs.\ $42.16\%$) and reverses to $-1.73\text{ pp}$ under Indeterminate-Heavy priors ($38.71\% \pm 1.71$ vs.\ $40.44\% \pm 0.78$).
+    \item \textbf{Supported-Skewed Robustness:} Under Supported-Skewed priors, F3 ($55.63\%$) and F4 ($56.18\%$) remain competitive because they preserve high \textit{Supported} recall ($62.59\%$--$63.27\%$) while maintaining low \textit{NEI}/\textit{Conflicting} hedging.
+\end{itemize}
+
+\subsection{Experiment 3: Metric Ranking Reversal}
+We next test whether standard evaluation metrics agree on which prompting strategy is best. Table~\ref{tab:ranking} reports raw scores and ranks ($1=$ best, $8=$ worst) across six metrics: Raw Accuracy, Weighted-F1, Cohen's $\kappa$, Multiclass MCC, Macro-F1, and Balanced Accuracy. Fig.~\ref{fig:ranking_reversal} visualizes the resulting rank trajectories.
+
+\begin{table}[!t]
+\caption{System scores and ranks ($\#1$--$\#8$) across skew-sensitive vs.\ class-balanced metrics ($N=550$).}
+\label{tab:ranking}
+\centering\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+System & Raw Acc.\ (Rk) & W-F1 (Rk) & Macro-F1 (Rk) & Bal.\ Acc.\ (Rk) \\
+\midrule
+Always-Refuted & \textbf{57.64\%} (\#1) & .4215 (\#8) & .1828 (\#8) & 25.00\% (\#8) \\
+F4 (Placebo) & 55.64\% (\#2) & \textbf{.5838} (\#1) & .4022 (\#3) & 41.96\% (\#4) \\
+F3 (Hist.\ Error) & 54.91\% (\#3) & .5781 (\#2) & .4024 (\#2) & 42.10\% (\#3) \\
+F1 (Header) & 50.00\% (\#4) & .5515 (\#3) & \textbf{.4048} (\#1) & \textbf{44.76\%} (\#1) \\
+F2 (Mistake-Only) & 49.27\% (\#5) & .5463 (\#4) & .3784 (\#5) & 39.87\% (\#6) \\
+B0 (Zero-Shot) & 48.18\% (\#6) & .5257 (\#5) & .3669 (\#6) & 39.53\% (\#7) \\
+F0 (Neutral) & 46.18\% (\#7) & .5204 (\#6) & .3786 (\#4) & 42.17\% (\#2) \\
+G2 (Gold ICL) & 44.18\% (\#8) & .4885 (\#7) & .3471 (\#7) & 40.87\% (\#5) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[!t]
+\caption{Rank correlations (Spearman $\rho$ and Kendall $\tau$) against Raw Accuracy.}
+\label{tab:rank_corr}
+\centering\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Metric & \multicolumn{2}{c}{All 8 Systems} & \multicolumn{2}{c}{7 Prompting Arms} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+ & $\rho$ ($p$-val) & $\tau$ ($p$-val) & $\rho$ ($p$-val) & $\tau$ ($p$-val) \\
+\midrule
+Weighted-F1 & $+0.333$ (.420) & $+0.500$ (.109) & $+1.000$ ($<$.001) & $+1.000$ ($<$.001) \\
+Cohen's $\kappa$ & $+0.262$ (.531) & $+0.357$ (.275) & $+0.893$ (.007) & $+0.810$ (.011) \\
+MCC & $+0.190$ (.651) & $+0.214$ (.548) & $+0.786$ (.036) & $+0.619$ (.069) \\
+Macro-F1 & $+0.167$ (.693) & $+0.143$ (.720) & $+0.750$ (.052) & $+0.524$ (.136) \\
+Bal.\ Acc. & $\mathbf{-0.167}$ (.693) & $\mathbf{-0.143}$ (.720) & $\mathbf{+0.250}$ (.589) & $\mathbf{+0.143}$ (.773) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_ranking_reversal.pdf}
+\caption{Metric ranking reversal across eight systems. Under Raw Accuracy, \textit{Always-Refuted}, F4, and F3 occupy the top three ranks; under Balanced Accuracy, F1 rises from $\#4$ to $\#1$ and F0 rises from $\#7$ to $\#2$, while \textit{Always-Refuted} collapses to $\#8$.}
+\label{fig:ranking_reversal}
+\end{figure}
+
+Table~\ref{tab:ranking}, Table~\ref{tab:rank_corr}, and Fig.~\ref{fig:ranking_reversal} expose sharp metric instability:
+\begin{itemize}
+    \item \textbf{Weighted-F1 Mirrors Raw Accuracy:} Across the seven prompting arms, Weighted-F1 has perfect rank correlation with Raw Accuracy ($\rho = +1.000$), meaning Weighted-F1 did not mitigate ranking sensitivity in our evaluated setting.
+    \item \textbf{Weak and Statistically Inconclusive Rank Correlation:} Raw Accuracy exhibits weak and statistically inconclusive rank correlation with Balanced Accuracy across both all eight systems ($\rho = -0.167, p=0.693$; 95\% paired bootstrap CI $[-0.619, +0.405]$) and the seven prompting arms ($\rho = +0.250, p=0.589$; 95\% bootstrap CI $[-0.464, +0.793]$).
+    \item \textbf{Top-Rank Inversion and Bootstrap Stability:} Moving from Raw Accuracy to Balanced Accuracy reverses the top systems: F1 rises from $\#4$ to $\#1$ ($44.76\%$, also $\#1$ in Macro-F1 at $0.4048$ and MCC at $0.3195$), F0 rises from $\#7$ to $\#2$ ($42.17\%$), while F4 drops from $\#2$ to $\#4$ ($41.96\%$) and \textit{Always-Refuted} collapses from $\#1$ to $\#8$. Across $2,000$ paired bootstrap resamples of the seven prompting arms, F4 ($64.4\%$) and F3 ($35.6\%$) win $\#1$ on $100\%$ of draws under Raw Accuracy (F1: $0.0\%$), whereas under Balanced Accuracy, \textbf{F1 ranks $\#1$ in $67.8\%$} of draws (vs.\ $10.0\%$ for F3, $9.0\%$ for F4, and $7.6\%$ for F0), and ranks $\#1$ in $40.4\%$ of draws under Macro-F1 (vs.\ $29.9\%$ F3, $27.9\%$ F4).
+\end{itemize}
+
+\subsection{Experiment 4: Claim-Level Transition Auditing}
+To understand how aggregate shifts arise at the individual claim level, we audit pairwise $4\times4$ prediction transition matrices and decompose changed predictions into \textit{helped} (wrong $\rightarrow$ correct) and \textit{harmed} (correct $\rightarrow$ wrong) outcomes per gold class (Table~\ref{tab:transitions}).
+
+\begin{table}[!t]
+\caption{Claim-level transition audit ($N=550$): total flipped predictions, helped vs.\ harmed counts, and class-wise breakdown.}
+\label{tab:transitions}
+\centering\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Transition & Flipped (\%) & Helped (Ref/Supp/Indet) & Harmed (Ref/Supp/Indet) & Net \\
+\midrule
+F0 $\rightarrow$ F1 & 125 (22.7\%) & 49 (30 / 12 / 7) & 28 (16 / 6 / 6) & +21 \\
+F0 $\rightarrow$ F3 & 179 (32.5\%) & 77 (63 / 11 / 3) & 29 (9 / 9 / 11) & +48 \\
+F0 $\rightarrow$ F4 & 180 (32.7\%) & 81 (66 / 12 / 3) & 29 (8 / 9 / 12) & +52 \\
+G2 $\rightarrow$ F3 & 181 (32.9\%) & 88 (64 / 20 / 4) & 29 (10 / 7 / 12) & +59 \\
+F3 $\rightarrow$ F4 & 122 (22.2\%) & 40 (27 / 9 / 4) & 36 (23 / 8 / 5) & +4 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Table~\ref{tab:transitions} reveals a striking asymmetry hidden by headline accuracy:
+\begin{itemize}
+    \item \textbf{One-Sided Majority Gains:} Moving from F0 to F3 flips $179/550$ ($32.5\%$) predictions. Of the $77$ helped claims, $63$ ($81.8\%$) are \textit{Refuted} and only $3$ ($3.9\%$) are indeterminate (\textit{NEI} or \textit{Conflicting}). Conversely, of the $29$ harmed claims, $11$ ($37.9\%$) belong to the scarce indeterminate classes. Thus, F3 trades $11$ correct minority predictions for $3$ gains in those classes---a net $-8$ loss on indeterminate claims masked by $+54$ net \textit{Refuted} gains.
+    \item \textbf{Symmetry Between Errors and Placebos:} Comparing F3 $\rightarrow$ F4 flips $122/550$ ($22.2\%$) claims, yet helped ($40$) and harmed ($36$) counts balance out almost identically within every class ($27$ vs.\ $23$ \textit{Refuted}; $9$ vs.\ $8$ \textit{Supported}; $4$ vs.\ $5$ indeterminate).
+    \item \textbf{F1 Preserves Minority Balance:} Unlike F3 and F4, F0 $\rightarrow$ F1 flips fewer predictions ($22.7\%$) and balances indeterminate transitions ($7$ helped vs.\ $6$ harmed) while still recovering $+14$ net \textit{Refuted} and $+6$ net \textit{Supported} claims.
+\end{itemize}
+
+\subsection{Experiment 5: Error Overlap and Oracle Complementarity}
+Finally, we examine whether different prompt configurations fail on the same claims or exhibit complementary error patterns. Table~\ref{tab:overlap} reports pairwise error-set Jaccard similarity, prediction agreement, Cohen's $\kappa$ between arms, and two-arm oracle union accuracy (percentage of claims answered correctly by at least one arm).
+
+\begin{table}[!t]
+\caption{Pairwise error overlap (Jaccard), prediction agreement ($\kappa$), and oracle union accuracy ($N=550$).}
+\label{tab:overlap}
+\centering\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Arm Pair & Error Jaccard & Agree (\%) & Pred.\ $\kappa$ & Oracle Union \\
+\midrule
+F0 vs.\ F1 & .762 & 77.3\% & .692 & 55.09\% \\
+F3 vs.\ F4 & .732 & 77.8\% & .671 & 62.18\% \\
+F0 vs.\ F3 & .674 & 67.5\% & .553 & 60.18\% \\
+F1 vs.\ F3 & .671 & 69.6\% & .576 & 61.82\% \\
+G2 vs.\ F3 & .652 & 67.1\% & .535 & 60.18\% \\
+\midrule
+\multicolumn{4}{l}{5-Arm Factorial Union (F0--F4)} & \textbf{69.64\%} \\
+\multicolumn{4}{l}{Always Wrong Across All 5 Factorial Arms} & 167 (30.4\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two findings stand out from Table~\ref{tab:overlap}:
+\begin{enumerate}
+    \item \textbf{Substantial Prediction Churn Under Aggregate Parity:} Even though F3 and F4 have nearly identical aggregate accuracy ($54.91\%$ vs.\ $55.64\%$) and high error overlap (Jaccard $= 0.732$), they disagree on $22.2\%$ of claims ($\kappa = 0.671$). Selecting the better prediction per claim yields an oracle union of $62.18\%$, demonstrating non-trivial prompt-dependent prediction instability on borderline claims despite deterministic greedy decoding.
+    \item \textbf{Shared Error Core Across Prompt Configurations:} Across all five factorial arms (F0--F4), $167/550$ claims ($30.4\%$) are answered incorrectly under every evaluated prompt configuration, establishing a shared error core under frozen R4-PF1000 retrieval and Qwen3-8B (while the 5-arm oracle union reaches $69.64\%$); stronger retrieval pipelines or larger backbones may still resolve a subset of these cases.
+\end{enumerate}
+
+\section{Discussion and Implications for Evaluation}
+Our five evaluation-robustness experiments carry direct methodological implications for training-free fact verification:
+
+\paragraph{1. Headline Accuracy Should Not Stand Alone on Skewed Benchmarks}
+On AVeriTeC, reporting raw accuracy or Weighted-F1 creates an illusion of monotonic progress from G2 ($44.18\%$) and F0 ($46.18\%$) to F3 ($54.91\%$) and F4 ($55.64\%$). Yet balanced subsampling (Experiment 1) and distribution-shift sweeps (Experiment 2) show this ordering holds only when \textit{Refuted} prevalence exceeds $30.7\%$--$38.1\%$ (depending on non-\textit{Refuted} redistribution). We recommend that training-free verification studies report \textbf{Balanced Accuracy, Macro-F1, MCC, and class-balanced subsampling win rates} alongside raw accuracy.
+
+\paragraph{2. Class-Wise Transition Audits Expose Hidden Minority Harm}
+Aggregate accuracy gains can conceal systematic degradation on rare classes. In Experiment 4, transitioning from neutral prompting (F0) to contrastive error prompting (F3) yields $+48$ net correct claims overall, yet incurs a net loss of $-8$ correct predictions on indeterminate classes (\textit{NEI} and \textit{Conflicting}). Auditing helped/harmed transitions per class prevents silent collapse of minority categories in safety-critical verification pipelines.
+
+\paragraph{3. Separating Mechanism Claims from Evaluation Artifacts}
+Whereas our companion work~\cite{mirage_aciids} isolates \textit{why} authentic mistake narratives match generic placebos under controlled framing, the present study demonstrates \textit{how} benchmark skew and metric choice govern which prompting strategy appears optimal. Together, both perspectives underscore that rigorous controls and distribution-aware metrics are prerequisites for claiming reasoning gains in frozen LLMs.
+
+\paragraph{4. Limitations and Future Extensions}
+Our analyses are conducted on AVeriTeC under a frozen R4-PF1000 retrieval pipeline and rely on reweighting empirical confusion matrices rather than collecting new test corpora under natural shift. Moreover, while our five-seed replication covers F0, F3, and F4, multi-seed logs are not yet available for F1 (Header-only); confirming F1's balanced-metric advantage across multiple exemplar seeds is an immediate priority. Two additional GPU-requiring extensions remain important future work: (1) \textbf{cross-dataset evaluation} on independent multi-class verification benchmarks with different natural label priors (e.g., FEVER or Climate-FEVER) to verify whether our crossover predictions hold out-of-domain, and (2) \textbf{additional LLM families} (such as Gemma-2 and Qwen3-32B) to characterize how model scale interacts with defensive hedging and metric ranking stability.
+
+\paragraph{Code and Data Availability}
+All analysis scripts, figure-generation code, and claim-level evaluation logs used in this study are available at \url{https://github.com/lee-vtruong/training-free-fact-verification} to support full reproducibility of our subsampling, prior-shift, ranking-reversal, and transition diagnostics.
+
+\section{Conclusion}
+We presented an evaluation-robustness extension of our preliminary study on training-free fact verification. Across 1,000-draw class-balanced subsampling, controlled label distribution shifts, cross-metric ranking audits, claim-level transition decompositions, and error-overlap analyses, we demonstrated that the apparent superiority of contrastive error prompting over neutral and header-only demonstrations is strongly governed by majority-class skew. The accuracy advantage of contrastive error prompting diminishes under uniform class priors and reverses under indeterminate-heavy priors. Header-only framing ranks first under balanced evaluation in the primary single-seed comparison. These findings highlight the necessity of distribution-aware protocols and balanced multi-class metrics when benchmarking frozen LLMs.
+
+\balance
+\begin{thebibliography}{00}
+\bibitem{averitec} M. Schlichtkrull, Z. Guo, and A. Vlachos, ``AVeriTeC: A dataset for real-world claim verification with evidence from the web,'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2023.
+\bibitem{fever} J. Thorne, A. Vlachos, C. Christodoulopoulos, and A. Mittal, ``FEVER: A large-scale dataset for fact extraction and VERification,'' in \emph{Proceedings of NAACL-HLT}, pp. 809--819, 2018.
+\bibitem{brown} T. Brown et al., ``Language models are few-shot learners,'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2020.
+\bibitem{reflexion} N. Shinn, F. Cassano, A. Gopinath, K. Narasimhan, and S. Yao, ``Reflexion: Language agents with verbal reinforcement learning,'' in \emph{NeurIPS}, 2023.
+\bibitem{selfrefine} A. Madaan et al., ``Self-refine: Iterative refinement with self-feedback,'' in \emph{NeurIPS}, 2023.
+\bibitem{critic} Z. Gou et al., ``CRITIC: Large language models can self-correct with tool-interactive critiquing,'' in \emph{ICLR}, 2024.
+\bibitem{mirage_aciids} V.-T. Le, H. T. Nguyen, and T. Le, ``MIRAGE: Mistake inoculation or realignment artifact? Generic error prompts in training-free fact verification,'' \emph{Manuscript under review}, 2026.
+\bibitem{min} S. Min et al., ``Rethinking the role of demonstrations: What makes in-context learning work?'' in \emph{EMNLP}, 2022.
+\bibitem{zhao} T. Z. Zhao, E. Wallace, S. Feng, D. Klein, and S. Singh, ``Calibrate before use: Improving few-shot performance of language models,'' in \emph{ICML}, pp. 12697--12706, 2021.
+\bibitem{si} C. Si et al., ``Prompting with pseudo-explanations: When and why does explanation help language models?'' in \emph{Findings of ACL}, 2023.
+\bibitem{japkowicz} N. Japkowicz and S. Stephen, ``The class imbalance problem: A systematic study,'' \emph{Intelligent Data Analysis}, vol. 6, no. 5, pp. 429--449, 2002.
+\bibitem{chicco} D. Chicco and G. Jurman, ``The advantages of the Matthews correlation coefficient (MCC) over F1 score and accuracy in binary classification evaluation,'' \emph{BMC Genomics}, vol. 21, no. 1, p. 6, 2020.
+\bibitem{lipton} Z. Lipton, Y.-X. Wang, and A. Smola, ``Detecting and correcting for label shift with black box predictors,'' in \emph{ICML}, pp. 3122--3130, 2018.
+\bibitem{bm25} S. Robertson and H. Zaragoza, ``The probabilistic relevance framework: BM25 and beyond,'' \emph{Found. Trends Inf. Retr.}, vol. 3, no. 4, pp. 333--389, 2009.
+\bibitem{dpr} V. Karpukhin et al., ``Dense passage retrieval for open-domain question answering,'' in \emph{EMNLP}, 2020.
+\bibitem{rrf} G. V. Cormack, C. L. A. Clarke, and S. Buettcher, ``Reciprocal rank fusion outperforms condorcet and individual rank learning methods,'' in \emph{SIGIR}, pp. 758--759, 2009.
+\bibitem{cpack} S. Xiao, Z. Liu, P. Zhang, N. Muennighoff, D. Lian, and J.-Y. Nie, ``C-Pack: Packed resources for general Chinese embeddings,'' in \emph{SIGIR}, pp. 641--647, 2024.
+\bibitem{qwen} Qwen Team, ``Qwen3 technical report,'' \emph{arXiv preprint arXiv:2505.09388}, 2025.
+\bibitem{llama} A. Dubey et al., ``The Llama 3 herd of models,'' \emph{arXiv preprint arXiv:2407.21783}, 2024.
+\end{thebibliography}
+\end{document}

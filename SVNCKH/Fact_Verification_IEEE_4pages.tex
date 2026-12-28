@@ -1,0 +1,161 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\usepackage{amsmath,amssymb,booktabs,graphicx,cite,balance}
+\usepackage{tikz}
+\usepackage[hidelinks,pdfauthor={},pdftitle={Do Language Models Learn from Past Mistakes? An Empirical Study of Training-Free Fact Verification}]{hyperref}
+\title{Do Language Models Learn from Past Mistakes? An Empirical Study of Training-Free Fact Verification}
+\author{\IEEEauthorblockN{Anonymous Authors}}
+\begin{document}
+\maketitle
+\begin{abstract}
+Failure-guided in-context learning assumes that exposing frozen large language models (LLMs) to historical mistakes helps prevent recurring reasoning errors. We examine whether its apparent benefits originate from claim-specific mistake knowledge or from prompt-induced changes in decision behavior. On AVeriTeC, contrastive error prompting improves Qwen3-8B accuracy over matched gold-only demonstrations by 10.62 percentage points (pp) at two shots across five seeds, and reaches 59.40\% on a separate 500-claim outer fold. However, a $2\times2$ factorial ablation and word-matched generic placebo control reveal no detectable advantage of authentic mistake narratives over generic advice when erroneous verdicts and corrective resolutions are preserved (54.91\% vs. 55.64\%; exact McNemar $p=0.731$). Across five distinct exemplar sets, the paired accuracy difference is +0.22 pp (95\% CI: $[-1.67,2.10]$ pp). Balanced accuracy remains unimproved within statistical resolution, while modest Macro-F1 gains are concentrated in the majority Refuted class. Cross-scale and cross-family experiments further delineate the scope of these findings. The results are consistent with decision-prior realignment rather than demonstrable semantic mistake learning, motivating more rigorous controls for training-free verification.
+\end{abstract}
+\begin{IEEEkeywords}
+fact verification, in-context learning, contrastive prompting, placebo controls, large language models
+\end{IEEEkeywords}
+\section{Introduction}
+Automated fact verification requires a model to assess claims against potentially conflicting evidence. Unlike binary verification, AVeriTeC~\cite{averitec} distinguishes Supported, Refuted, Not Enough Evidence (NEI), and Conflicting Evidence. Frozen LLMs can adapt to such tasks through in-context learning (ICL)~\cite{brown}, avoiding parameter updates. Inspired by reflection and critique methods~\cite{reflexion,selfrefine,critic}, failure-guided ICL augments correct demonstrations with historical errors and their resolutions. The intuitive hypothesis is that explicitly describing previous mistakes inoculates the model against similar failures.
+
+Yet improvements in accuracy alone do not establish this mechanism. Demonstration structure and label priors can influence predictions independently of semantic content~\cite{min,zhao}; pseudo-explanations can also rival meaningful rationales~\cite{si}. On imbalanced verification benchmarks, reducing uncertain predictions may raise accuracy without improving discrimination across classes. We therefore investigate three questions: (RQ1) Does contrastive error prompting outperform matched gold-only ICL? (RQ2) Do authentic mistake narratives contribute beyond contrastive framing and generic verification heuristics? (RQ3) Do accuracy gains reflect improved four-class verification or changes in prediction priors?
+
+Our contributions are a factorial decomposition with a word-matched placebo, paired statistical evaluation across exemplar configurations and an isolated outer fold, and class-wise and cross-model analyses that distinguish headline accuracy from balanced performance. The study is an empirical audit rather than a claim of state-of-the-art verification performance.
+\section{Methodology}
+\subsection{Frozen verification and evidence isolation}
+For a claim $c$ and retrieved evidence $E=\{e_1,\ldots,e_m\}$, a frozen verifier $M_\theta$ predicts a verdict $\hat y\in\mathcal Y$ conditioned on $k$ demonstrations $D_k$. With greedy autoregressive decoding,
+\begin{equation}
+\hat w_t=\arg\max_{v\in\mathcal V}P_\theta(v\mid D_k,c,E,\hat w_{<t}),\quad
+\hat y=\mathrm{Parse}(\hat w).
+\end{equation}
+The terminal verdict is extracted by a deterministic parser. Gold-only demonstrations contain $(c_i,E_i,y_i^*)$; contrastive demonstrations augment these with a flawed verdict $y_i^{err}$, mistake narrative $m_i$, and evidence-grounded resolution $r_i$:
+\begin{equation}
+ d_i=(c_i,E_i,y_i^{err},m_i,r_i,y_i^*).
+\end{equation}
+All model parameters remain frozen. The R4-PF1000 retrieval pipeline combines BM25~\cite{bm25} and dense passage retrieval~\cite{dpr} through reciprocal rank fusion~\cite{rrf}, followed by a cross-encoder reranker~\cite{cpack}. The top eight passages are sealed across prompt conditions, preventing retrieval changes from confounding comparisons.
+\subsection{Factorial decomposition and placebo control}
+We vary two factors: contrastive framing ($A$), including a historical-error header and structured resolution, and the presence of an authentic mistake slot ($B$). Four factorial arms and a fifth matched placebo arm are defined in Table~\ref{tab:arms}. F1 versus F0 bundles header and resolution formatting; it is not an isolated header-token intervention.
+\begin{table}[!t]
+\caption{Prompt conditions and controlled mistake-slot substitution.}\label{tab:arms}\centering\footnotesize
+\begin{tabular}{@{}llll@{}}\toprule
+Arm & Framing & Mistake slot & Description\\\midrule
+F0 & No & None & Neutral explanation\\
+F1 & Yes & None & Header / resolution\\
+F2 & No & Authentic & Mistake only\\
+F3 & Yes & Authentic & Full historical error\\
+F4 & Yes & Generic & Matched placebo\\\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figure1_overview.pdf}
+\caption{System overview and mechanistic evaluation framework. Left: retrieval and prompt assembly for the frozen verifier. Middle: prompt architectures spanning neutral demonstrations (F0), contrastive error prompting (F3), and the generic placebo control (F4), within the broader $2\times2$ factorial design. Right: four-class prediction space under majority-class skew.}\label{fig:design}
+\end{figure*}
+F4 substitutes only $m_i$ with domain-stylized generic commentary. Each replacement matches the authentic narrative's word count and syntactic rhythm while omitting claim-specific entities and facts. For example, a mistake involving a specific government press release is replaced by generic advice to prioritize official agency records over peripheral commentary. Mean prompt lengths are nearly identical (F3: 1396.9 tokens; F4: 1398.9). The placebo retains useful general verification heuristics; thus the comparison isolates the additional utility of claim-specific narratives, not the value of all error information or arbitrary noise. Fig.~\ref{fig:design} illustrates the central controlled comparison.
+\section{Experimental Setup}
+\subsection{Data and models}
+The primary evaluation uses 550 AVeriTeC claims (147 Supported, 317 Refuted, 46 NEI, 40 Conflicting Evidence), with an isolated bank of ten audited training exemplars. The outer evaluation contains 500 claims from a separate source fold, with exemplars from the opposite fold; 304 claims are Refuted. The original protocol uses group-disjoint source-fold isolation and hash-based collision checks. Evidence and decoding remain fixed across arms. The primary model is Qwen3-8B in BF16~\cite{qwen}; secondary evaluations use Qwen3-14B-AWQ and Llama-3.1-8B-Instruct~\cite{llama}. Mistral-7B-Instruct-v0.3 is examined in preliminary trials. Greedy decoding uses a 512-token output limit.
+\subsection{Metrics and statistical protocol}
+We report accuracy, four-class Macro-F1, and balanced accuracy (mean class recall). Paired claim-level bootstrap intervals use 2,000 resamples; exact two-sided McNemar tests compare discordant predictions, with Holm correction for the specified superiority family. A post-hoc two one-sided test (TOST) assesses sensitivity to a $\pm4$ pp equivalence margin. Five distinct exemplar combinations at $k=2$ provide paired seed-level $t$ intervals. Repeated predictions on the same claims are not independent new test examples. One truncated F4 output is counted as an incorrect prediction in canonical four-class scoring.
+\section{Preliminary Results}
+\subsection{RQ1: Robust headline accuracy gains}
+Across five seeds and three shot budgets ($k\in\{2,4,6\}$), contrastive error ICL outperforms matched gold ICL in all 15 configurations (16,500 inferences). Mean accuracy gains are +10.62, +4.98, and +6.15 pp, respectively. At $k=2$, two original seeds sample an identical pair; the separate mechanism replication substitutes Seed 9 for Seed 2 to obtain five distinct pairs.
+\begin{table}[!t]\caption{Outer-fold evaluation ($n=500$, Qwen3-8B).}\label{tab:outer}\centering\footnotesize
+\begin{tabular}{@{}lrrr@{}}\toprule
+Method & Acc. (\%) & Macro-F1 & Bal. Acc. (\%)\\\midrule
+Always Refuted & 60.80 & .1890 & 25.00\\
+Stratified random & 44.88 & .2500 & 25.00\\
+Zero-shot direct & 52.20 & .3920 & 40.87\\
+Matched gold ICL & 48.40 & .3907 & 45.25\\
+Contrastive error ICL & 59.40 & .4159 & 46.31\\\bottomrule
+\end{tabular}\end{table}
+\begin{table}[!t]\caption{Multi-seed performance across demonstration budgets.}\label{tab:seeds}\centering\footnotesize
+\begin{tabular}{@{}rrrrr@{}}\toprule
+$k$ & Gold Acc. (\%) & Error Acc. (\%) & $\Delta$ (pp) & Wins\\\midrule
+2 &45.13&55.75&+10.62&5/5\\
+4 &46.07&51.05&+4.98&5/5\\
+6 &46.22&52.36&+6.15&5/5\\\bottomrule
+\end{tabular}\end{table}
+Table~\ref{tab:seeds} summarizes the sweep. Error ICL also yields mean Macro-F1 scores of 0.3894, 0.3976, and 0.4089 at the respective budgets, compared with 0.3718, 0.3754, and 0.3787 for gold ICL.
+
+On the outer fold (Table~\ref{tab:outer}), contrastive error ICL improves accuracy by 11.00 pp over matched gold ICL and 7.20 pp over direct inference, but remains below the always-Refuted accuracy of 60.80\%. Its balanced metrics are substantially above those of the degenerate majority baseline. The nominal balanced-accuracy increase over direct inference is sensitive to five additional correct predictions in the small Conflicting Evidence class (7/24 to 12/24). These results motivate the mechanism audit rather than establish broad reasoning improvements.
+\subsection{RQ2: Authentic narratives versus generic placebos}
+\begin{table}[!t]\caption{Factorial ablation, primary 550-claim evaluation (Seed 1).}\label{tab:results}\centering\footnotesize
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Arm & Acc. (\%) & Macro-F1 & Bal. Acc. (\%) & Tokens\\\midrule
+F0 & 46.18 & .3786 & 42.17 & 1333.9\\
+F1 & 50.00 & .4048 & 44.76 & 1341.9\\
+F2 & 49.27 & .3784 & 39.87 & 1395.9\\
+F3 & 54.91 & .4024 & 42.10 & 1396.9\\
+F4 & 55.64 & .4022 & 41.96 & 1398.9\\\bottomrule
+\end{tabular}\end{table}
+Table~\ref{tab:results} shows that both framing and mistake-slot inclusion contribute to accuracy: factorial main effects are +4.73 pp (95\% CI [2.45, 7.09]) and +4.00 pp ([1.27, 6.64]), respectively; their interaction is +1.82 pp ([$-2.73$, 6.36]). F3 and F4 outperform F0 by 8.73 and 9.45 pp in accuracy, respectively (both Holm-adjusted $p<10^{-4}$). Yet the balanced-metric intervals span zero on Seed 1. F1 attains the highest point estimates for Macro-F1 and balanced accuracy while using fewer tokens than F3.
+
+The decisive controlled contrast is F3 versus F4: accuracy differs by $-0.73$ pp (95\% bootstrap CI [$-3.82$, 2.36]; McNemar $p=0.731$, discordant pairs 36 and 40). Macro-F1 differs by +0.0002 (CI [$-0.0315$, 0.0323]) and balanced accuracy by +0.14 pp (CI [$-3.73$, 4.18]). Post-hoc TOST rejects non-equivalence at the $\pm4$ pp margin ($p=0.020$, estimated power 62\%); this is a sensitivity analysis, not a prospectively established equivalence criterion.
+
+Across five distinct exemplar sets, F3 and F4 average 56.18\% and 55.96\% accuracy. Their paired difference is +0.22 pp (95\% $t$-CI [$-1.67$, 2.10]); differences in Macro-F1 (+0.0042, CI [$-0.013$, 0.022]) and balanced accuracy (+0.88 pp, CI [$-1.25$, 3.01]) also span zero. This supports the absence of a detectable additional benefit from claim-specific narratives under the evaluated static settings, not universal equivalence.
+\subsection{RQ3: Decision-prior realignment}
+\begin{table}[!t]\caption{Class-wise recall (\%) on the primary evaluation.}\label{tab:recall}\centering\footnotesize
+\begin{tabular}{@{}lrrrrr@{}}\toprule
+Class & $n$ & F0 & F1 & F3 & F4\\\midrule
+Supported &147&61.22&65.31&62.59&63.27\\
+Refuted &317&43.22&47.63&60.25&61.51\\
+NEI &46&21.74&26.09&13.04&13.04\\
+Conflicting &40&42.50&40.00&32.50&30.00\\\midrule
+Balanced acc. &550&42.17&44.76&42.10&41.96\\\bottomrule
+\end{tabular}\end{table}
+\begin{figure}[!t]\centering
+\begin{tikzpicture}[x=0.55cm,y=0.075cm,font=\scriptsize]
+\foreach \y in {0,20,40,60} {\draw[gray!35] (0,\y)--(12,\y);\node[left] at (0,\y) {\y};}
+\foreach \x/\a/\b/\c/\d in {0.4/46.18/42.17/1/F0,2.7/50.00/44.76/2/F1,5.0/49.27/39.87/3/F2,7.3/54.91/42.10/4/F3,9.6/55.64/41.96/5/F4} {
+\fill[black!75] (\x,0) rectangle ++(0.65,\a);\fill[black!25] (\x+0.7,0) rectangle ++(0.65,\b);\node[below] at (\x+0.68,0) {\d};}
+\draw (0,0)--(12,0);\draw (0,0)--(0,60);
+\fill[black!75] (1,67) rectangle ++(.4,3);\node[right] at (1.5,68.5) {Accuracy};
+\fill[black!25] (5.4,67) rectangle ++(.4,3);\node[right] at (5.9,68.5) {Balanced accuracy};
+\end{tikzpicture}
+\caption{Accuracy rises under contrastive error and placebo prompting, while balanced accuracy does not exhibit a corresponding increase. Values are percentages (Seed 1).}\label{fig:metrics}
+\end{figure}
+Neutral prompting produces 151 Conflicting and 94 NEI predictions, despite only 40 and 46 corresponding gold labels. F3 increases predicted Refuted labels from 163 to 254. As Table~\ref{tab:recall} and Fig.~\ref{fig:metrics} show, Refuted recall increases by 17.03 pp while NEI and Conflicting recall decline. Across five seeds, F3 versus F0 yields a balanced-accuracy difference of +0.75 pp (95\% $t$-CI [$-1.16$, 2.66]) and a modest Macro-F1 gain of +0.0350 (CI [0.019, 0.051]). The Seed 1 class decomposition attributes +0.0246 Macro-F1 to Refuted alone, while the three minority classes contribute a net $-0.0008$.
+
+The net marginal precision of added Refuted predictions is $54/91=59.34\%$ for F3, close to the 59.18\% Refuted prevalence in the initially hedged pool. F4 obtains $58/89=65.17\%$; the difference from that pool prevalence is not statistically distinguishable in the reported descriptive test ($p=0.281$). A heuristic that simply remaps every neutral NEI or Conflicting prediction to Refuted achieves 67.64\% accuracy, surpassing all prompt arms, while reducing balanced accuracy to 37.55\%. These observations are consistent with prior realignment, rather than direct evidence of a causal internal mechanism.
+\subsection{Cross-scale and cross-family boundaries}
+\begin{table}[!t]\caption{Secondary backbones, 550 claims, one exemplar set.}\label{tab:cross}\centering\footnotesize
+\begin{tabular}{@{}llrrr@{}}\toprule
+Model & Arm & Acc. (\%) & Macro-F1 & Bal. Acc. (\%)\\\midrule
+Qwen3-14B & F0 &48.00&.3994&43.89\\
+(AWQ) & F3 &52.55&.3714&41.32\\
+ & F4 &50.36&.3721&41.30\\\midrule
+Llama-3.1-8B & F0 &31.82&.2991&36.89\\
+(BF16) & F3 &33.27&.2811&37.28\\
+ & F4 &34.55&.3168&40.09\\\bottomrule
+\end{tabular}\end{table}
+On Qwen3-14B-AWQ, F3 and F4 exhibit nearly identical balanced metrics, while their accuracy difference is +2.18 pp ($p=0.155$, CI [$-0.6$, 4.9]); a moderate accuracy advantage cannot be excluded. Neither improves balanced accuracy over F0 (Table~\ref{tab:cross}). Llama-3.1-8B performs below stratified chance accuracy (41.59\%) across arms, predicting NEI for 43--59\% of claims. Only 11 of 1,650 completions are unparseable, making syntax failure an unlikely explanation for the overall collapse. Preliminary Mistral-7B results show a similar pattern (31.64\% accuracy, 58.2\% NEI). These floor effects limit the informativeness of cross-family comparisons; possible causes include evidence grounding and context sensitivity. Precision and architecture differences also constrain cross-scale interpretation.
+\section{Discussion and Ongoing Research Directions}
+The results caution against treating improved aggregate accuracy as proof that frozen LLMs learn from specific historical failures. Generic narratives can match authentic narratives when both retain erroneous verdict anchors and corrective resolutions. For balanced verification, the simpler F1 configuration is a promising comparator, not an established superior method. The observed effects are compatible with changes in verdict preference under label imbalance.
+
+Several limitations motivate further investigation. First, the benchmark and sealed retrieval pipeline restrict external validity; small minority classes limit statistical resolution. Second, the placebo contains domain-relevant advice, so the study does not establish that arbitrary text, cross-claim shuffling, or removal of corrective resolutions would behave similarly. Third, the audited exemplar bank is small, and secondary backbones use only one exemplar set. Fourth, the post-hoc equivalence margin and repeated-claim design require cautious interpretation. Finally, static prompting does not address whether retrieving mistakes dynamically for semantically similar claims can yield genuine transferable benefits.
+
+\balance
+Proposed next steps are to compare generic, shuffled, and dynamically retrieved mistake narratives under matched prompt budgets; evaluate controlled class-prior shifts and class-balanced partitions; and replicate the mechanism analysis across independent benchmarks and larger backbones. These are proposed extensions, not completed experiments. Such controls could distinguish the utility of mistake specificity from generic corrective cues and assess robustness beyond the current benchmark.
+\section{Questions for the Scientific Committee}
+\begin{enumerate}
+\item Which counterfactual prompt interventions would best isolate semantic mistake learning from structural framing and verdict-prior shifts while preserving evidence and token budgets?
+\item How should we design class-balanced or prior-shift evaluations and prospectively justified equivalence margins to strengthen the statistical interpretation of placebo parity?
+\item Which dynamic exemplar retrieval strategies, verification benchmarks, or model families would provide the most informative next tests of the generalizability of these findings?
+\end{enumerate}
+\section{Conclusion}
+This study investigates whether historical mistake narratives contribute to training-free verification beyond generic contrastive prompting. Across the evaluated static configurations, we find no detectable additional benefit of authentic narratives over matched generic placebos. Accuracy gains coexist with unchanged balanced accuracy within statistical resolution and majority-class recall expansion. These findings motivate controlled, class-aware evaluations before attributing improvements to semantic error learning.
+\begin{thebibliography}{00}
+\bibitem{averitec} M. Schlichtkrull, Z. Guo, and A. Vlachos, ``AVeriTeC: A dataset for real-world claim verification with evidence from the web,'' in \emph{NeurIPS}, 2023.
+\bibitem{brown} T. Brown et al., ``Language models are few-shot learners,'' in \emph{NeurIPS}, 2020.
+\bibitem{reflexion} N. Shinn et al., ``Reflexion: Language agents with verbal reinforcement learning,'' in \emph{NeurIPS}, 2023.
+\bibitem{selfrefine} A. Madaan et al., ``Self-refine: Iterative refinement with self-feedback,'' in \emph{NeurIPS}, 2023.
+\bibitem{critic} Z. Gou et al., ``CRITIC: Large language models can self-correct with tool-interactive critiquing,'' in \emph{ICLR}, 2024.
+\bibitem{min} S. Min et al., ``Rethinking the role of demonstrations: What makes in-context learning work?'' in \emph{EMNLP}, 2022.
+\bibitem{zhao} Z. Zhao et al., ``Calibrate before use: Improving few-shot performance of language models,'' in \emph{ICML}, 2021.
+\bibitem{si} C. Si et al., ``Prompting with pseudo-explanations: When and why does explanation help language models?'' in \emph{Findings of ACL}, 2023.
+\bibitem{bm25} S. Robertson and H. Zaragoza, ``The probabilistic relevance framework: BM25 and beyond,'' \emph{Found. Trends Inf. Retr.}, vol. 3, no. 4, pp. 333--389, 2009.
+\bibitem{dpr} V. Karpukhin et al., ``Dense passage retrieval for open-domain question answering,'' in \emph{EMNLP}, 2020.
+\bibitem{rrf} G. V. Cormack, C. L. A. Clarke, and S. Buettcher, ``Reciprocal rank fusion outperforms condorcet and individual rank learning methods,'' in \emph{SIGIR}, 2009.
+\bibitem{cpack} S. Xiao et al., ``C-Pack: Packaged resources to advance general Chinese embedding,'' in \emph{SIGIR}, 2024.
+\bibitem{qwen} Qwen Team, ``Qwen3 technical report,'' arXiv:2505.09388, 2025.
+\bibitem{llama} A. Dubey et al., ``The Llama 3 herd of models,'' arXiv:2407.21783, 2024.
+\end{thebibliography}
+\end{document}
